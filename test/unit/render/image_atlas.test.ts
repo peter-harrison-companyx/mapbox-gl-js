@@ -75,6 +75,25 @@ describe('sortImagesMap', () => {
         expect(keys[2]).toEqual(icon2);
     });
 
+    test('orders same-name parametric variants deterministically by params (#13689)', () => {
+        const green = new ImageVariant('circle-glow', {params: {fill: new Color(0, 0.5, 0, 1)}}).toString();
+        const gray = new ImageVariant('circle-glow', {params: {fill: new Color(0.5, 0.5, 0.5, 1)}}).toString();
+        const red = new ImageVariant('circle-glow', {params: {fill: new Color(1, 0, 0, 1)}}).toString();
+
+        const order1 = sortImagesMap(new Map([
+            [green, createMockImage('circle-glow')],
+            [gray, createMockImage('circle-glow')],
+            [red, createMockImage('circle-glow')]
+        ]));
+        const order2 = sortImagesMap(new Map([
+            [red, createMockImage('circle-glow')],
+            [gray, createMockImage('circle-glow')],
+            [green, createMockImage('circle-glow')]
+        ]));
+
+        expect([...order1.keys()]).toEqual([...order2.keys()]);
+    });
+
     test('populates variant cache when provided', () => {
         const iconId = createImageVariantId('icon', 1, 1);
         const markerId = createImageVariantId('marker', 2, 2);
@@ -226,8 +245,6 @@ describe('AtlasContentDescriptor', () => {
     });
 
     test('equals returns false for different content with a colliding hash (#13689)', () => {
-        // "Aa" and "BB" have identical 32-bit string hashCodes, so their descriptor hashes
-        // collide even though the content differs — this is the root cause of #13689.
         const iconsAa: StyleImageMap<StringifiedImageVariant> = new Map([[createImageVariantId('Aa'), createMockImage('Aa')]]);
         const iconsBb: StyleImageMap<StringifiedImageVariant> = new Map([[createImageVariantId('BB'), createMockImage('BB')]]);
         const versions: Map<string, number> = new Map();
@@ -437,8 +454,6 @@ describe('ImageAtlasCache', () => {
     });
 
     test('findCachedAtlas does not return a hash-colliding atlas with different content (#13689)', () => {
-        // Two atlases whose content hashes collide ("Aa"/"BB" share a 32-bit hashCode) must not
-        // be treated as the same atlas — otherwise a tile renders another tile's icons (color swap).
         const iconsAa: StyleImageMap<StringifiedImageVariant> = new Map([[createImageVariantId('Aa'), createMockImage('Aa')]]);
         const iconsBb: StyleImageMap<StringifiedImageVariant> = new Map([[createImageVariantId('BB'), createMockImage('BB')]]);
         const versions: Map<string, number> = new Map();
@@ -446,7 +461,6 @@ describe('ImageAtlasCache', () => {
         const atlasAa = new ImageAtlas(iconsAa, new Map(), null, versions);
         const atlasBb = new ImageAtlas(iconsBb, new Map(), null, versions);
 
-        // Precondition: the two atlases collide on the 32-bit content hash.
         expect(atlasAa.contentDescriptor.hash).toEqual(atlasBb.contentDescriptor.hash);
 
         cache.getOrCache(atlasAa);
@@ -466,10 +480,8 @@ describe('ImageAtlasCache', () => {
 
         cache.getOrCache(atlasAa);
 
-        // A colliding-but-different atlas must be returned as itself, not the cached one.
         expect(cache.getOrCache(atlasBb)).toBe(atlasBb);
 
-        // The originally-cached atlas must remain retrievable by its own content.
         const descriptorAa = new AtlasContentDescriptor(iconsAa, new Map(), versions, null);
         expect(cache.findCachedAtlas(descriptorAa)).toBe(atlasAa);
     });

@@ -161,7 +161,7 @@ export function sortImagesMap(
         if (a.variant.sx !== b.variant.sx) return a.variant.sx - b.variant.sx;
         if (a.variant.sy !== b.variant.sy) return a.variant.sy - b.variant.sy;
 
-        return 0;
+        return a.key.localeCompare(b.key);
     });
 
     const sorted = new Map<StringifiedImageVariant, StyleImage>();
@@ -421,9 +421,7 @@ export class ImageAtlasCache {
     findCachedAtlas(descriptor: AtlasContentDescriptor): ImageAtlas | undefined {
         const hash = descriptor.hash;
 
-        // Check for exact match. `hash` is a 32-bit value and can collide for different
-        // content, so confirm the descriptors are actually equal before reusing the atlas —
-        // otherwise a tile can be handed a different tile's atlas (wrong icons; see #13689).
+        // Check for exact match
         const cachedRef = this.cache.get(hash);
         if (cachedRef) {
             const cachedAtlas = cachedRef.deref();
@@ -548,9 +546,7 @@ export class ImageAtlasCache {
         const descriptor = atlas.contentDescriptor;
         const hash = descriptor.hash;
 
-        // Check for exact match. `hash` is a 32-bit value and can collide for different
-        // content, so confirm the descriptors are equal before treating the cached atlas as
-        // a duplicate of this one (see #13689).
+        // Check for exact match
         const cachedRef = this.cache.get(hash);
         const cachedAtlas = cachedRef ? cachedRef.deref() : undefined;
         if (cachedAtlas && cachedAtlas.contentDescriptor) {
@@ -558,9 +554,6 @@ export class ImageAtlasCache {
                 this.isMipmapCompatible(descriptor, cachedAtlas.contentDescriptor)) {
                 return cachedAtlas;
             }
-            // Different content already occupies this hash slot (32-bit hash collision).
-            // Overwriting it would make tiles that reference this hash resolve to the wrong
-            // atlas, so leave the cached atlas in place and return this one uncached.
             return atlas;
         }
 

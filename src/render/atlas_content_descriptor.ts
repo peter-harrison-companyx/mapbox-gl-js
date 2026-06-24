@@ -41,8 +41,6 @@ function combineHash(hash: number, value: number): number {
 function descriptorArraysEqual(a: ImageDescriptor[], b: ImageDescriptor[]): boolean {
     if (a.length !== b.length) return false;
     for (let i = 0; i < a.length; i++) {
-        // Both arrays are sorted with compareImageDescriptors in the constructor,
-        // so an element-wise comparison is a valid equality check.
         if (compareImageDescriptors(a[i], b[i]) !== 0) return false;
     }
     return true;
@@ -126,13 +124,6 @@ export class AtlasContentDescriptor {
         this.hash = seed;
     }
 
-    /**
-     * Checks whether this descriptor describes exactly the same atlas content as another.
-     *
-     * `hash` is a 32-bit value and can collide for different content, so callers must not
-     * treat a hash match as a content match — use this to confirm equality before reusing
-     * or aliasing a cached atlas.
-     */
     equals(other: AtlasContentDescriptor): boolean {
         return this.requiresMipMaps === other.requiresMipMaps &&
             descriptorArraysEqual(this.iconDescriptors, other.iconDescriptors) &&
