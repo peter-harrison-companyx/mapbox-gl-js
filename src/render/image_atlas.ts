@@ -421,11 +421,14 @@ export class ImageAtlasCache {
     findCachedAtlas(descriptor: AtlasContentDescriptor): ImageAtlas | undefined {
         const hash = descriptor.hash;
 
-        // Check for exact match
+        // Check for exact match. `hash` is a 32-bit value and can collide for different
+        // content, so confirm the descriptors are actually equal before reusing the atlas —
+        // otherwise a tile can be handed a different tile's atlas (wrong icons; see #13689).
         const cachedRef = this.cache.get(hash);
         if (cachedRef) {
             const cachedAtlas = cachedRef.deref();
             if (cachedAtlas && cachedAtlas.contentDescriptor &&
+                descriptor.equals(cachedAtlas.contentDescriptor) &&
                 this.isMipmapCompatible(descriptor, cachedAtlas.contentDescriptor)) {
                 return cachedAtlas;
             }
@@ -545,14 +548,20 @@ export class ImageAtlasCache {
         const descriptor = atlas.contentDescriptor;
         const hash = descriptor.hash;
 
-        // Check for exact match
+        // Check for exact match. `hash` is a 32-bit value and can collide for different
+        // content, so confirm the descriptors are equal before treating the cached atlas as
+        // a duplicate of this one (see #13689).
         const cachedRef = this.cache.get(hash);
-        if (cachedRef) {
-            const cachedAtlas = cachedRef.deref();
-            if (cachedAtlas && cachedAtlas.contentDescriptor &&
+        const cachedAtlas = cachedRef ? cachedRef.deref() : undefined;
+        if (cachedAtlas && cachedAtlas.contentDescriptor) {
+            if (descriptor.equals(cachedAtlas.contentDescriptor) &&
                 this.isMipmapCompatible(descriptor, cachedAtlas.contentDescriptor)) {
                 return cachedAtlas;
             }
+            // Different content already occupies this hash slot (32-bit hash collision).
+            // Overwriting it would make tiles that reference this hash resolve to the wrong
+            // atlas, so leave the cached atlas in place and return this one uncached.
+            return atlas;
         }
 
         // IMPORTANT: Do NOT do subset matching here!

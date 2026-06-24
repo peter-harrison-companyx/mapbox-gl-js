@@ -202,6 +202,42 @@ describe('AtlasContentDescriptor', () => {
         // Should return false immediately without iterating
         expect(descriptor1.subsetOf(descriptor2)).toBe(false);
     });
+
+    test('equals returns true for identical content', () => {
+        const icons: StyleImageMap<StringifiedImageVariant> = new Map([[createImageVariantId('icon'), createMockImage('icon')]]);
+        const patterns: StyleImageMap<StringifiedImageVariant> = new Map();
+        const versions: Map<string, number> = new Map([['icon', 1]]);
+
+        const descriptor1 = new AtlasContentDescriptor(icons, patterns, versions, null);
+        const descriptor2 = new AtlasContentDescriptor(icons, patterns, versions, null);
+
+        expect(descriptor1.equals(descriptor2)).toBe(true);
+    });
+
+    test('equals returns false for different content', () => {
+        const icons1: StyleImageMap<StringifiedImageVariant> = new Map([[createImageVariantId('icon1'), createMockImage('icon1')]]);
+        const icons2: StyleImageMap<StringifiedImageVariant> = new Map([[createImageVariantId('icon2'), createMockImage('icon2')]]);
+        const versions: Map<string, number> = new Map([['icon1', 1], ['icon2', 1]]);
+
+        const descriptor1 = new AtlasContentDescriptor(icons1, new Map(), versions, null);
+        const descriptor2 = new AtlasContentDescriptor(icons2, new Map(), versions, null);
+
+        expect(descriptor1.equals(descriptor2)).toBe(false);
+    });
+
+    test('equals returns false for different content with a colliding hash (#13689)', () => {
+        // "Aa" and "BB" have identical 32-bit string hashCodes, so their descriptor hashes
+        // collide even though the content differs — this is the root cause of #13689.
+        const iconsAa: StyleImageMap<StringifiedImageVariant> = new Map([[createImageVariantId('Aa'), createMockImage('Aa')]]);
+        const iconsBb: StyleImageMap<StringifiedImageVariant> = new Map([[createImageVariantId('BB'), createMockImage('BB')]]);
+        const versions: Map<string, number> = new Map();
+
+        const descriptorAa = new AtlasContentDescriptor(iconsAa, new Map(), versions, null);
+        const descriptorBb = new AtlasContentDescriptor(iconsBb, new Map(), versions, null);
+
+        expect(descriptorAa.hash).toEqual(descriptorBb.hash); // precondition: hashes collide
+        expect(descriptorAa.equals(descriptorBb)).toBe(false); // but the content is not equal
+    });
 });
 
 describe('ImageAtlasCache', () => {
@@ -398,6 +434,44 @@ describe('ImageAtlasCache', () => {
         const result = cache.findCachedAtlas(newDescriptor);
 
         expect(result).toBeUndefined();
+    });
+
+    test('findCachedAtlas does not return a hash-colliding atlas with different content (#13689)', () => {
+        // Two atlases whose content hashes collide ("Aa"/"BB" share a 32-bit hashCode) must not
+        // be treated as the same atlas — otherwise a tile renders another tile's icons (color swap).
+        const iconsAa: StyleImageMap<StringifiedImageVariant> = new Map([[createImageVariantId('Aa'), createMockImage('Aa')]]);
+        const iconsBb: StyleImageMap<StringifiedImageVariant> = new Map([[createImageVariantId('BB'), createMockImage('BB')]]);
+        const versions: Map<string, number> = new Map();
+
+        const atlasAa = new ImageAtlas(iconsAa, new Map(), null, versions);
+        const atlasBb = new ImageAtlas(iconsBb, new Map(), null, versions);
+
+        // Precondition: the two atlases collide on the 32-bit content hash.
+        expect(atlasAa.contentDescriptor.hash).toEqual(atlasBb.contentDescriptor.hash);
+
+        cache.getOrCache(atlasAa);
+
+        const descriptorBb = new AtlasContentDescriptor(iconsBb, new Map(), versions, null);
+        expect(cache.findCachedAtlas(descriptorBb)).toBeUndefined();
+    });
+
+    test('getOrCache does not alias hash-colliding atlases (#13689)', () => {
+        const iconsAa: StyleImageMap<StringifiedImageVariant> = new Map([[createImageVariantId('Aa'), createMockImage('Aa')]]);
+        const iconsBb: StyleImageMap<StringifiedImageVariant> = new Map([[createImageVariantId('BB'), createMockImage('BB')]]);
+        const versions: Map<string, number> = new Map();
+
+        const atlasAa = new ImageAtlas(iconsAa, new Map(), null, versions);
+        const atlasBb = new ImageAtlas(iconsBb, new Map(), null, versions);
+        expect(atlasAa.contentDescriptor.hash).toEqual(atlasBb.contentDescriptor.hash);
+
+        cache.getOrCache(atlasAa);
+
+        // A colliding-but-different atlas must be returned as itself, not the cached one.
+        expect(cache.getOrCache(atlasBb)).toBe(atlasBb);
+
+        // The originally-cached atlas must remain retrievable by its own content.
+        const descriptorAa = new AtlasContentDescriptor(iconsAa, new Map(), versions, null);
+        expect(cache.findCachedAtlas(descriptorAa)).toBe(atlasAa);
     });
 
     test('destroyTextures preserves cache but destroys textures', () => {
